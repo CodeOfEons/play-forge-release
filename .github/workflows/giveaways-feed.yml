@@ -1,0 +1,44 @@
+name: Giveaways backup feed
+
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/giveaways-feed.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: giveaways-feed
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download GamerPower giveaways
+        run: |
+          mkdir feed
+          curl -fsSL --retry 3 --retry-delay 5 --max-time 30 \
+            -A 'PlayForge-feed/1.0 (+https://github.com/CodeOfEons/play-forge-release)' \
+            -H 'Accept: application/json' \
+            https://www.gamerpower.com/api/giveaways -o raw.json
+          jq -e 'type == "array" and length > 0' raw.json >/dev/null
+          jq -c '{source: "https://www.gamerpower.com", updatedAt: (now | todate), giveaways: .}' raw.json > feed/giveaways.json
+          printf '# PlayForge giveaways backup\n\nGiveaway data provided by [GamerPower](https://www.gamerpower.com).\n' > feed/README.md
+
+      - name: Publish to giveaways-feed branch
+        working-directory: feed
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init -q -b giveaways-feed
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .
+          git commit -q -m 'chore: refresh giveaways backup feed'
+          git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" giveaways-feed
