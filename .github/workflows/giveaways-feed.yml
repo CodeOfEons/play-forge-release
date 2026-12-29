@@ -1,12 +1,12 @@
-name: Giveaways backup feed
+name: PlayForge data relay
 
 on:
   schedule:
-    - cron: '17 */2 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/giveaways-feed.yml']
+    paths: ['.github/workflows/giveaways-feed.yml', '.github/scripts/build-relay.py']
 
 permissions:
   contents: write
@@ -18,21 +18,15 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Download GamerPower giveaways
-        run: |
-          mkdir feed
-          curl -fsSL --retry 3 --retry-delay 5 --max-time 30 \
-            -A 'PlayForge-feed/1.0 (+https://github.com/CodeOfEons/play-forge-release)' \
-            -H 'Accept: application/json' \
-            https://www.gamerpower.com/api/giveaways -o raw.json
-          jq -e 'type == "array" and length > 0' raw.json >/dev/null
-          jq -c '{source: "https://www.gamerpower.com", updatedAt: (now | todate), giveaways: .}' raw.json > feed/giveaways.json
-          printf '# PlayForge giveaways backup\n\nGiveaway data provided by [GamerPower](https://www.gamerpower.com).\n' > feed/README.md
-
+      - uses: actions/checkout@v4
+      - name: Fetch previous snapshot
+        run: git clone -q --depth 1 -b giveaways-feed "https://github.com/${GITHUB_REPOSITORY}.git" /tmp/prev || mkdir -p /tmp/prev
+      - name: Build snapshot
+        run: python3 .github/scripts/build-relay.py /tmp/feed /tmp/prev
       - name: Publish to giveaways-feed branch
-        working-directory: feed
+        working-directory: /tmp/feed
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -40,5 +34,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add .
-          git commit -q -m 'chore: refresh giveaways backup feed'
+          git commit -q -m 'chore: refresh data relay'
           git push -q --force "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" giveaways-feed
